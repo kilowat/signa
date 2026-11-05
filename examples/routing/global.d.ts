@@ -1,3 +1,10 @@
+/**
+ * Типы конкретного примера.
+ *
+ * Глобальные объявления (Signal, signa, ComponentContext, Bus, Router, …)
+ * приходят из ../../dist/signa.d.ts — он подключён в jsconfig.json.
+ */
+
 declare global {
     interface User {
         name: string;
@@ -13,31 +20,13 @@ declare global {
         id: string;
         userId: string;
     }
-    interface CounterStore {
-        count: Signal<number>;
-        inc: () => void;
-        dec: () => void;
-    }
 
-    interface UserStore {
-        name: Signal<string>;
-        email: Signal<string>;
-        login: (email: string, password: string) => Promise<void>;
-        logout: () => void;
-    }
-
-    interface CartStore {
-        items: Signal<Array<{ id: string; name: string; price: number }>>;
-        total: ReadonlySignal<number>;
-        addItem: (item: any) => void;
-        removeItem: (id: string) => void;
-        clear: () => void;
-    }
-
-    interface StoreRegistry {
-        'counterStore': CounterStore;
-        'userStore': UserStore;
-        'cartStore': CartStore;
+    /**
+     * Реестр состояний: после такого объявления signa.state('router')
+     * и второй аргумент setup ({ router }) типизированы как Router.
+     */
+    interface SigRegistry {
+        router: Router;
     }
 }
 

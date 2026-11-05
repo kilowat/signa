@@ -1,4 +1,4 @@
-$$('counterStore', (ctx) => {
+signa.state('counterStore', (ctx) => {
     console.log(ctx);
     const count = ctx.signal(0);
     const inc = () => count.value++;
@@ -7,8 +7,9 @@ $$('counterStore', (ctx) => {
         inc,
     }
 })
+
 //composable
-$$('useCounter', ({ signal }) =>
+signa.state('useCounter', ({ signal }) =>
     (value) => {
         const count = signal(value);
         const inc = () => count.value++;
@@ -19,7 +20,7 @@ $$('useCounter', ({ signal }) =>
     }
 )
 
-$$('useTimer', ({ signal, effect }) =>
+signa.state('useTimer', ({ signal, effect }) =>
     interval => {
         const seconds = signal(0);
 
@@ -40,7 +41,7 @@ $$('useTimer', ({ signal, effect }) =>
     }
 );
 
-$$('timer-component', ({ signal, html }, {
+signa.component('timer-component', ({ signal, html }, {
     useCounter,
     useTimer,
     counterStore,
@@ -91,7 +92,7 @@ $$('timer-component', ({ signal, html }, {
     `;
 });
 
-$$('counter-component', (ctx, { useCounter, counterStore }) => {
+signa.component('counter-component', (ctx, { useCounter, counterStore }) => {
     const {
         $this,
         signal,
@@ -100,11 +101,8 @@ $$('counter-component', (ctx, { useCounter, counterStore }) => {
         html,
         prop,
         slot,
-        render,
-        inject,
-        provide,
         bus,
-        createRouter,
+        location,
     } = ctx;
 
     const header = slot('header');
@@ -113,27 +111,11 @@ $$('counter-component', (ctx, { useCounter, counterStore }) => {
     //Current created root dom element
     console.log($this)
 
-    // Props
-    const countProp = prop('count', {
-        type: Number,
-        attribute: true,
-        default: 0
-    });
-
-    const boolProp = prop('boolValue', {
-        type: Boolean,
-        default: false
-    });
-
-    const arrayProp = prop('arrayValue', {
-        type: Array,
-        default: []
-    });
-
-    const objectProp = prop('objectProp', {
-        type: Object,
-        default: null
-    });
+    // Props: name, type, default
+    const countProp = prop('count', Number, 0);
+    const boolProp = prop('boolValue', Boolean, false);
+    const arrayProp = prop('arrayValue', Array, []);
+    const objectProp = prop('objectProp', Object, {});
 
     const counterState = useCounter(10);
 
@@ -173,7 +155,7 @@ $$('counter-component', (ctx, { useCounter, counterStore }) => {
     `;
 });
 
-$$('parent-component', ({ signal, html, bus }) => {
+signa.component('parent-component', ({ signal, html, bus }) => {
     const count = signal(10);
     bus.emit('test');
     return () => html`
@@ -185,10 +167,10 @@ $$('parent-component', ({ signal, html, bus }) => {
     `;
 });
 
-$$('child-component', ({ prop, html, signal }) => {
-    const propCount = prop('count', { type: Number });
+signa.component('child-component', ({ prop, html, signal }) => {
+    const propCount = prop('count', Number, 0);
     const count = signal(propCount.value);
-    const myClick = prop('myClick', { type: Function });
+    const myClick = prop('myClick', Function);
 
     return () => html`
     <div>
@@ -203,7 +185,9 @@ $$('child-component', ({ prop, html, signal }) => {
     `
 });
 
-$$('location-test', ({ html, location }) => {
+signa.component('location-test', ({ html, location, computed }) => {
+
+    const query = computed(() => JSON.stringify(location.current.value.query));
 
     return () => html`
         <div>
@@ -211,7 +195,7 @@ $$('location-test', ({ html, location }) => {
             ${location.current.value.path}
 
             Page:
-            ${location.current.value.query}
+            ${query}
         </div>
     `
 })

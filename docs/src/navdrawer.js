@@ -1,4 +1,4 @@
-$$('useNavdrawer', ({ signal }) => {
+signa.state('useNavdrawer', ({ signal }) => {
     const isOpen = signal(false);
     return {
         isOpen,
@@ -8,8 +8,8 @@ $$('useNavdrawer', ({ signal }) => {
     };
 });
 
-$$('nav-drawer', ({ html, slot, $this }) => {
-    const drawer = $$('useNavdrawer');
+signa.component('nav-drawer', ({ html, slot, $this }) => {
+    const drawer = signa.state('useNavdrawer');
     $this.drawer = drawer;
 
     return () => html`
@@ -21,8 +21,8 @@ $$('nav-drawer', ({ html, slot, $this }) => {
     `;
 });
 
-$$('toggle-drawer', ({ html, effect, $this }) => {
-    const drawer = $$('useNavdrawer');
+signa.component('toggle-drawer', ({ html, effect, $this }) => {
+    const drawer = signa.state('useNavdrawer');
 
     effect(() => {
         $this.addEventListener('click', drawer.toggle);

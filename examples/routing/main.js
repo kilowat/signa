@@ -1,5 +1,5 @@
-$$('router', ({ html }) => {
-    return $$.router([
+signa.state('router', ({ html }) => {
+    return signa.router([
         { name: "home", path: "/", render: () => html`<h1>Home</h1>` },
         { name: "user", path: "/users/:id", render: ({ id }) => html`<h1>User ${id}</h1>` },
         { name: "about", path: "/about", render: () => html`<h1>About</h1>` },
@@ -7,7 +7,7 @@ $$('router', ({ html }) => {
     ], { mode: 'hash' });
 });
 
-$$("app-root", ({ html, signal }, { router }) => {
+signa.component("app-root", ({ html, signal }, { router }) => {
 
     const params = signal({ id: '1' });
 
@@ -39,7 +39,7 @@ $$("app-root", ({ html, signal }, { router }) => {
     `;
 });
 
-$$("route-link", ({ prop, html, slot, $this, effect }, { router }) => {
+signa.component("route-link", ({ prop, html, slot, $this, effect }, { router }) => {
     const to = prop("to", String, "");
     const params = prop("params", Object, {});
 

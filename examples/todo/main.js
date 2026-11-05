@@ -1,6 +1,6 @@
 
 
-$$('todo-list', (ctx) => {
+signa.component('todo-list', (ctx) => {
     const { html, signal } = ctx;
 
     const todoList = signal([

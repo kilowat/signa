@@ -14,7 +14,7 @@ declare global {
      *
      *   interface SigRegistry { counter: { count: Signal<number> } }
      *
-     * После этого $$('counter') и $$.app.counter типизированы.
+     * После этого signa.state('counter') и states.counter типизированы.
      */
     interface SigRegistry { }
 
@@ -197,6 +197,7 @@ declare global {
     }
 
     interface StateContext extends BaseContext {
+        /** Инстанс состояния по ключу. */
         state: <T = any>(key: string) => T;
     }
 
@@ -221,12 +222,15 @@ declare global {
     }
 
     // ---------------------------------------------------------------
-    // $$
+    // signa
+    //
+    // Один объект на window вместо прежней функции $$().
+    // Ключи: component, state, router, location, bus.
     // ---------------------------------------------------------------
 
-    interface $$ {
+    interface Signa {
         /** Компонент: имя тега обязательно содержит дефис. */
-        (
+        component(
             tagName: `${string}-${string}`,
             setup: (
                 ctx: ComponentContext,
@@ -234,8 +238,8 @@ declare global {
             ) => (() => any) | void
         ): void;
 
-        /** Состояние. */
-        <K extends string>(
+        /** Состояние. Функция обязательна при объявлении. */
+        state<K extends string>(
             key: K,
             factory: (
                 ctx: StateContext,
@@ -243,9 +247,10 @@ declare global {
             ) => any
         ): void;
 
-        <K extends keyof SigRegistry>(key: K): SigRegistry[K];
+        /** Инстанс состояния по ключу. */
+        state<K extends keyof SigRegistry>(key: K): SigRegistry[K];
 
-        <T = any>(key: string): T;
+        state<T = any>(key: string): T;
 
         router(
             routes: RouteDefinition[],
@@ -257,13 +262,10 @@ declare global {
         location: SignaLocation;
 
         bus: Bus;
-
-        /** Все зарегистрированные состояния (ленивые геттеры). */
-        app: StateAccess;
     }
 
-    // var, а не const: тогда доступно и как window.$$
-    var $$: $$;
+    // var, а не const: тогда доступно и как window.signa
+    var signa: Signa;
 }
 
 export { };

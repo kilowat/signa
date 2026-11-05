@@ -31,6 +31,7 @@
         <a class="nav-link" href="#state">State</a>
         <a class="nav-link" href="#bus">Bus</a>
         <a class="nav-link" href="#routing">Роутинг</a>
+        <a class="nav-link" href="#location">Location</a>
         <a class="nav-link" href="#php">PHP интеграция</a>
 
         <div class="nav-section-title">Компоненты</div>
@@ -50,12 +51,13 @@
 
         <h2 id="features">Возможности</h2>
         <ul>
-            <li>Одна функция <code>$$()</code> — компоненты, стейт, composable</li>
+            <li>Один объект <code>signa</code> на <code>window</code> — компоненты, стейт, роутер, bus, location</li>
             <li>HTML-шаблоны на базе uhtml</li>
             <li>Реактивность через @preact/signals-core</li>
             <li>State: синглтон и composable</li>
             <li>Bus для общения компонентов</li>
             <li>Хэш-роутер</li>
+            <li>Реактивный <code>location</code> для query-параметров</li>
         </ul>
 
         <h2 id="quick-start">Быстрый старт</h2>
@@ -64,15 +66,18 @@
 <script src="signa.min.js"></script>
 </script></code></pre>
 
-        <p>На <code>window</code> появляется одна функция <code>$$()</code>:</p>
+        <p>На <code>window</code> появляется один замороженный объект <code>signa</code>:</p>
         <pre><code class="language-javascript"><script type="text/plain">
-$$(id, fn)   // два аргумента — определить компонент или стейт
-$$(id)       // один аргумент — получить инстанс стейта
-$$.router()  // создать роутер
+signa.component(tag, setup)    // определить компонент
+signa.state(key, factory)      // определить стейт
+signa.state(key)               // получить инстанс стейта
+signa.router(routes, options)  // создать роутер
+signa.location                 // реактивный URL
+signa.bus                      // event bus
 </script></code></pre>
 
         <pre><code class="language-javascript"><script type="text/plain">
-$$('my-counter', ({ html, signal }) => {
+signa.component('my-counter', ({ html, signal }) => {
     const count = signal(0)
 
     return () => html`
@@ -90,12 +95,13 @@ $$('my-counter', ({ html, signal }) => {
 
         <h2 id="components">Компоненты</h2>
         <p>
-            <code>id</code> содержит дефис → компонент. Функция setup получает контекст
-            и должна вернуть функцию-рендер.
+            <code>signa.component('tag-name', setup)</code> регистрирует custom element.
+            Имя тега должно содержать дефис. Функция setup получает контекст и реестр стейтов
+            и должна вернуть функцию-рендер. Повторная регистрация того же тега выбрасывает ошибку.
         </p>
 
         <pre><code class="language-javascript"><script type="text/plain">
-$$('my-component', ({ html, signal, computed, effect, prop, slot, bus, $this }) => {
+signa.component('my-component', ({ html, signal, computed, effect, prop, slot, bus, location, $this }, states) => {
 
     const title = prop('title', String, 'Default')
     const count = signal(0)
@@ -156,8 +162,18 @@ $$('my-component', ({ html, signal, computed, effect, prop, slot, bus, $this }) 
                     <td><code>bus</code></td>
                     <td>Event bus</td>
                 </tr>
+                <tr>
+                    <td><code>location</code></td>
+                    <td>Реактивный URL</td>
+                </tr>
             </tbody>
         </table>
+
+        <p>
+            Второй аргумент setup — реестр стейтов: <code>(ctx, { cartState }) =&gt; …</code>.
+            Внутри компонента и стейта <code>effect()</code> привязан к scope и останавливается
+            автоматически при размонтировании.
+        </p>
 
 
         <h2 id="props">Props</h2>
@@ -169,7 +185,7 @@ const count = prop('count', Number, 0)
 const label = prop('label', String, 'Click me')
 const items = prop('items', Array, [])
 
-// без типа — автодетект
+// без типа — автодетект по значению / атрибуту / дефолту
 const title = prop('title')
 </script></code></pre>
 
@@ -182,18 +198,18 @@ const title = prop('title')
 
         <pre><code class="language-javascript"><script type="text/plain">
 // передать сигнал из родителя — ребёнок читает как read-only
-$$('parent-comp', ({ html, signal }) => {
+signa.component('parent-comp', ({ html, signal }) => {
     const count = signal(0)
     return () => html`<child-comp .count=${count}></child-comp>`
 })
 
-$$('child-comp', ({ html, prop }) => {
+signa.component('child-comp', ({ html, prop }) => {
     const count = prop('count', Number, 0)
     return () => html`<span>${count.value}</span>`
 })
 
 // передать функцию
-$$('my-btn', ({ html, prop }) => {
+signa.component('my-btn', ({ html, prop }) => {
     const onClick = prop('onClick')  // не сигнал, а функция напрямую
     return () => html`<button onclick=${onClick}>Click</button>`
 })
@@ -209,7 +225,7 @@ $$('my-btn', ({ html, prop }) => {
 </script></code></pre>
 
         <pre><code class="language-javascript"><script type="text/plain">
-$$('my-card', ({ html, slot }) => {
+signa.component('my-card', ({ html, slot }) => {
     return () => html`
         <div class="card">
             <div class="card__header">${slot('header')}</div>
@@ -222,30 +238,32 @@ $$('my-card', ({ html, slot }) => {
 
         <h2 id="state">State</h2>
         <p>
-            <code>id</code> без дефиса → стейт. Возвращает объект — синглтон,
-            возвращает функцию — composable.
+            <code>signa.state(key, factory)</code> объявляет стейт:
+            возвращает объект — синглтон, возвращает функцию — composable.
+            Фабрика получает <code>{{ signal, computed, effect, html, state }}</code>
+            и реестр стейтов вторым аргументом.
         </p>
 
         <pre><code class="language-javascript"><script type="text/plain">
 // синглтон — fn возвращает объект
-$$('cartState', ({ signal, computed }) => {
+signa.state('cartState', ({ signal, computed }) => {
     const items = signal([])
     const total = computed(() => items.value.reduce((s, i) => s + i.price, 0))
     return { items, total }
 })
 
 // composable — fn возвращает функцию
-$$('useCounter', ({ signal }) => (start = 0) => {
+signa.state('useCounter', ({ signal }) => (start = 0) => {
     const count = signal(start)
     return { count, inc: () => count.value++ }
 })
 </script></code></pre>
 
         <pre><code class="language-javascript"><script type="text/plain">
-// использование в компоненте через $$()
-$$('my-cart', ({ html }) => {
-    const cart    = $$('cartState')       // синглтон
-    const counter = $$('useCounter')(10)  // composable — вызвать сразу
+// использование в компоненте: signa.state(key) или второй аргумент setup
+signa.component('my-cart', ({ html }) => {
+    const cart    = signa.state('cartState')       // синглтон
+    const counter = signa.state('useCounter')(10)  // composable — вызвать сразу
 
     return () => html`
         <div>
@@ -255,16 +273,22 @@ $$('my-cart', ({ html }) => {
         </div>
     `
 })
+
+// то же через реестр стейтов
+signa.component('my-cart-mini', ({ html }, { cartState, useCounter }) => {
+    const counter = useCounter(10)
+    return () => html`<p>${cartState.total.value} ₽ / ${counter.count.value}</p>`
+})
 </script></code></pre>
 
         <pre><code class="language-javascript"><script type="text/plain">
 // стейт может использовать другой стейт
-$$('orderState', ({ signal }) => {
+signa.state('orderState', ({ signal, state }) => {
     const submitted = signal(false)
     return {
         submitted,
         submit() {
-            const cart = $$('cartState')
+            const cart = state('cartState')
             if (!cart.items.value.length) return
             submitted.value = true
         }
@@ -272,15 +296,21 @@ $$('orderState', ({ signal }) => {
 })
 </script></code></pre>
 
+        <p>
+            Неизвестный ключ, повторная регистрация и циклическая зависимость
+            выбрасывают понятную ошибку.
+        </p>
+
 
         <h2 id="bus">Bus</h2>
         <p>
             <code>bus.on</code> возвращает функцию отписки. Используй внутри <code>effect</code>
             — очистится автоматически при размонтировании компонента.
+            Снаружи компонентов тот же bus доступен как <code>signa.bus</code>.
         </p>
 
         <pre><code class="language-javascript"><script type="text/plain">
-$$('my-widget', ({ html, bus, effect, signal }) => {
+signa.component('my-widget', ({ html, bus, effect, signal }) => {
     const message = signal('')
 
     effect(() => {
@@ -294,7 +324,7 @@ $$('my-widget', ({ html, bus, effect, signal }) => {
 })
 
 // emit откуда угодно
-$$('send-btn', ({ html, bus }) => {
+signa.component('send-btn', ({ html, bus }) => {
     return () => html`
         <button onclick=${() => bus.emit('chat:message', { text: 'Hello' })}>
             Отправить
@@ -303,44 +333,87 @@ $$('send-btn', ({ html, bus }) => {
 })
 </script></code></pre>
 
-        <pre><code class="language-javascript"><script type="text/plain">
-// встроенное событие — все компоненты смонтированы
-bus.on('$$:ready', () => {
-    console.log('все компоненты готовы')
-})
-</script></code></pre>
+        <p>
+            Bus запоминает последний payload события: подписчик, пришедший после
+            <code>emit()</code>, сразу получает это значение.
+        </p>
 
 
         <h2 id="routing">Роутинг</h2>
-        <p>Хэш-роутер. Создаётся через <code>$$.router()</code>, удобно хранить в стейте.</p>
+        <p>Хэш-роутер. Создаётся через <code>signa.router(routes, options)</code>, удобно хранить в стейте.</p>
 
         <pre><code class="language-javascript"><script type="text/plain">
-$$('appRouter', ({ html }) => $$.router([
+signa.state('appRouter', ({ html }) => signa.router([
     { name: 'home',  path: '/',          render: () => html`<h1>Home</h1>` },
     { name: 'user',  path: '/users/:id', render: ({ id }) => html`<h1>User ${id}</h1>` },
     { name: '404',   path: '*',          render: () => html`<h1>Not found</h1>` },
-]))
+], { mode: 'hash' }))
 
-$$('app-root', ({ html }) => {
-    const router = $$('appRouter')
-
+signa.component('app-root', ({ html }, { appRouter }) => {
     return () => html`
         <nav>
-            <a href=${router.route('home')}>Home</a>
-            <a href=${router.route('user', { id: 1 })}>User 1</a>
+            <a href=${appRouter.route('home')}>Home</a>
+            <a href=${appRouter.route('user', { id: 1 })}>User 1</a>
         </nav>
-        <main>${router.view()}</main>
+        <main>${appRouter.view()}</main>
     `
 })
 
 // программная навигация
-$$('appRouter').navigate('user', { id: 42 })
+signa.state('appRouter').go('user', { id: 42 })
+signa.state('appRouter').go('/users/42')
+</script></code></pre>
+
+        <p>
+            Режимы: <code>{ mode: 'hash' }</code> (по умолчанию) и <code>{ mode: 'history' }</code>.
+            Роутер сам реагирует на <code>popstate</code>, <code>hashchange</code>,
+            <code>history.pushState()</code> и <code>history.replaceState()</code>.
+            Текущий маршрут — сигнал <code>router.current</code>.
+        </p>
+
+
+        <h2 id="location">Location</h2>
+        <p>
+            <code>signa.location</code> — реактивная обёртка над URL браузера.
+            Не зависит от роутера; внутри компонента доступен как <code>location</code> из контекста.
+        </p>
+
+        <pre><code class="language-javascript"><script type="text/plain">
+signa.location.url()                  // '/catalog?page=2&amp;sort=price'
+signa.location.path()                 // '/catalog'
+signa.location.query.value            // { page: '2', sort: 'price' }
+signa.location.get('page')            // '2'
+signa.location.getAll()               // { page: '2', sort: 'price' }
+
+signa.location.set('page', 2)          // изменить один параметр
+signa.location.set({ page: 2, sort: 'price' })
+signa.location.set({ page: null })     // null удаляет параметр
+
+signa.location.path('/catalog')        // query сохраняется
+signa.location.url('/login')           // заменить URL целиком, без перезагрузки
+signa.location.push('/catalog?page=1') // новая запись в истории
+signa.location.replace('/catalog?page=1') // заменить текущую запись
+signa.location.back()
+signa.location.forward()
+signa.location.go('/login')            // полная перезагрузка страницы
+</script></code></pre>
+
+        <pre><code class="language-javascript"><script type="text/plain">
+// реактивные значения
+signa.component('catalog-page', ({ html, location }) => {
+    return () => html`
+        <div>
+            Path: ${location.current.value.path}
+            Page: ${location.current.value.query.page}
+        </div>
+    `
+})
 </script></code></pre>
 
 
         <h2 id="php">PHP интеграция</h2>
         <p>
-            <code>$$(key)</code> с одним аргументом возвращает инстанс стейта.
+            <code>signa.state(key)</code> с одним аргументом возвращает инстанс стейта.
             Инстанс создаётся лениво при первом вызове, поэтому можно писать в него
             до монтирования компонентов.
         </p>
@@ -348,8 +421,8 @@ $$('appRouter').navigate('user', { id: 42 })
         <pre><code class="language-html"><script type="text/plain">
 <script src="signa.min.js"></script>
 <script>
-    $$('cartState').items.value = <?= json_encode($cart['items']) ?>
-        $$('userState').profile.value = <?= json_encode($user) ?>
+    signa.state('cartState').items.value = <?= json_encode($cart['items']) ?>
+    signa.state('userState').profile.value = <?= json_encode($user) ?>
 </script>
 
 <my-cart></my-cart>
@@ -386,7 +459,7 @@ document.querySelector('popup-window').open({
 })
 
 // через bus внутри компонента
-$$('my-comp', ({ html, bus }) => {
+signa.component('my-comp', ({ html, bus }) => {
     const open = () => bus.emit('popup:open', {
         content: () => html`<my-user .userId=${'22'}></my-user>`
     })
@@ -422,18 +495,18 @@ bus.emit('popup:close')
         </p>
 
         <script>
-                $$('my-user', ({ html, prop }) => {
-                    const userId = prop('userId')
-                    return () => html`<div>userId: ${userId.value}</div>`
-                })
+            signa.component('my-user', ({ html, prop }) => {
+                const userId = prop('userId')
+                return () => html`<div>userId: ${userId.value}</div>`
+            })
 
-            $$('bus-open', ({ html, bus }) => {
-                    const userId = '22'
-                    const open = () => bus.emit('popup:open', {
-                        content: () => html`<my-user .userId=${userId}></my-user>`
-                    })
-                    return () => html`<button class="btn-accent" onclick=${open}>Открыть через bus</button>`
+            signa.component('bus-open', ({ html, bus }) => {
+                const userId = '22'
+                const open = () => bus.emit('popup:open', {
+                    content: () => html`<my-user .userId=${userId}></my-user>`
                 })
+                return () => html`<button class="btn-accent" onclick=${open}>Открыть через bus</button>`
+            })
         </script>
 
         <popup-window></popup-window>

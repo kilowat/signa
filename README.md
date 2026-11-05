@@ -6,18 +6,23 @@ Lightweight wrapper around [uhtml](https://github.com/WebReflection/uhtml) and [
 
 ## How it works
 
-One function on `window` — `$$()` — does everything:
+The library registers a single frozen object on `window` — `signa`:
 
 ```js
-$$(id, fn)  // two args → define component or state
-$$(id)      // one arg  → get state instance
-$$.router() // create a router
-$$.location // reactive browser location
+signa.component(tag, setup)    // define a component (custom element)
+signa.state(key, factory)      // define a state
+signa.state(key)               // get a state instance
+signa.router(routes, options)  // create a router
+signa.location                 // reactive browser location
+signa.bus                      // event bus
 ```
 
-- `id` contains `-` → **component** (`my-cart`, `user-card`)
-- `id`, `fn` returns an object → **singleton state**
-- `id`, `fn` returns a function → **composable**
+- `signa.component()` — `tag` **must contain a dash** (`my-cart`, `user-card`), as required by `customElements`
+- `signa.state()` — `key` names a singleton or a composable
+- factory returns an object → **singleton**
+- factory returns a function → **composable**
+
+`signa` is frozen: the set of keys never changes, and every call is a plain method call — there is no separate syntax for defining and reading, unlike the former `$$()` function.
 
 ---
 
@@ -44,7 +49,7 @@ TypeScript types are available at `dist/signa.d.ts`.
 <script src="/dist/signa.min.js"></script>
 
 <script>
-  $$('my-counter', ({ html, signal }) => {
+  signa.component('my-counter', ({ html, signal }) => {
     const count = signal(0)
 
     return () => html`
@@ -63,10 +68,10 @@ TypeScript types are available at `dist/signa.d.ts`.
 
 ## Components
 
-`$$('tag-name', setup)` registers a custom element. The setup function receives a context object and must return a render function.
+`signa.component('tag-name', setup)` registers a custom element. The setup function receives a context object and the states registry, and must return a render function.
 
 ```js
-$$('user-card', ({
+signa.component('user-card', ({
   html,
   signal,
   computed,
@@ -105,6 +110,8 @@ $$('user-card', ({
 })
 ```
 
+Defining the same tag twice throws an error, so registration is normally done once per page.
+
 ### Context API
 
 | Key                           | Description                        |
@@ -118,6 +125,10 @@ $$('user-card', ({
 | `slot` / `slot('name')`       | Access slotted children            |
 | `bus`                         | Event bus                          |
 | `location`                    | Reactive location util             |
+
+The second argument of `setup` is the states registry — see [State](#state).
+
+`effect()` must be called during setup: it is bound to the component scope and stopped automatically when the element is disconnected.
 
 ### Props
 
@@ -158,6 +169,10 @@ const onSelect = prop('onSelect')
 onSelect(item.id)
 ```
 
+If no type is given, the type is detected from the passed value, the attribute contents or the default value: obviously numeric strings become `Number`, `"true"` / `"false"` become `Boolean`, JSON objects and arrays are parsed, everything else stays a string.
+
+Attribute changes are observed: updating `data-score` on a mounted element updates the prop.
+
 ### Slots
 
 ```html
@@ -168,7 +183,7 @@ onSelect(item.id)
 ```
 
 ```js
-$$('user-card', ({ html, slot }) => {
+signa.component('user-card', ({ html, slot }) => {
   return () => html`
     <div>
       ${slot.default}
@@ -178,22 +193,26 @@ $$('user-card', ({ html, slot }) => {
 })
 ```
 
+Slots are collected on the first render, before the template replaces the element's children.
+
 ---
 
 ## State
 
-`$$('key', factory)` registers state.
+`signa.state(key, factory)` registers state.
 
 The factory receives:
 
 ```js
-{ signal, computed, effect }
+{ signal, computed, effect, html, state }
 ```
+
+and the states registry as a second argument. Everything created inside the factory lives in its own scope, which is created together with the singleton and lives as long as the page.
 
 ### Return an object → singleton
 
 ```js
-$$('cartState', ({ signal, computed }) => {
+signa.state('cartState', ({ signal, computed }) => {
   const items = signal([])
 
   const total = computed(() =>
@@ -207,7 +226,7 @@ $$('cartState', ({ signal, computed }) => {
 ### Return a function → composable
 
 ```js
-$$('useCounter', ({ signal }) => start => {
+signa.state('useCounter', ({ signal }) => start => {
   const count = signal(start)
 
   return {
@@ -217,22 +236,22 @@ $$('useCounter', ({ signal }) => start => {
 })
 ```
 
-### Get instance anywhere with `$$()`
+### Get instance anywhere with `signa.state(key)`
 
 ```js
-const cart = $$('cartState')
+const cart = signa.state('cartState')
 ```
 
-Or use destructuring in the second argument:
+Inside a component or another state the same is available as destructuring of the second argument:
 
 ```js
-$$('useCounter', ({ signal }, { cartState }) => start => {
-  const count = signal(start)
+signa.component('my-cart', ({ html }, { cartState, useCounter }) => {
+  const counter = useCounter(10)
 
-  return {
-    count,
-    inc: () => count.value++
-  }
+  return () => html`
+    <p>Total: ${cartState.total.value}</p>
+    <p>Count: ${counter.count.value}</p>
+  `
 })
 ```
 
@@ -240,14 +259,14 @@ State can also be initialized directly from PHP:
 
 ```html
 <script>
-  $$('cartState').items.value = <?= json_encode($cart['items']) ?>
+  signa.state('cartState').items.value = <?= json_encode($cart['items']) ?>
 </script>
 ```
 
 ### Composable
 
 ```js
-const counter = $$('useCounter')(10)
+const counter = signa.state('useCounter')(10)
 
 counter.inc()
 ```
@@ -255,13 +274,13 @@ counter.inc()
 ### State can use other state
 
 ```js
-$$('orderState', ({ signal }) => {
+signa.state('orderState', ({ signal, state }) => {
   const submitted = signal(false)
 
   return {
     submitted,
     submit() {
-      const cart = $$('cartState')
+      const cart = state('cartState')
 
       if (!cart.items.value.length) return
 
@@ -271,20 +290,22 @@ $$('orderState', ({ signal }) => {
 })
 ```
 
+Unknown keys, duplicate registrations and circular dependencies throw a descriptive error.
+
 ---
 
 ## PHP integration
 
 State can be seeded from the server by writing to it after the bundle loads.
 
-`$$(key)` resolves the state instance on first call, so it can be initialized before any component mounts.
+`signa.state(key)` resolves the state instance on first call, so it can be initialized before any component mounts:
 
 ```html
 <script src="/dist/signa.min.js"></script>
 
 <script>
-  $$('cartState').items.value = <?= json_encode($cart['items']) ?>
-  $$('userState').profile.value = <?= json_encode($user) ?>
+  signa.state('cartState').items.value = <?= json_encode($cart['items']) ?>
+  signa.state('userState').profile.value = <?= json_encode($user) ?>
 </script>
 
 <my-cart></my-cart>
@@ -294,7 +315,7 @@ Or define state directly on the page before the components mount:
 
 ```html
 <script>
-  $$('pageState', ({ signal }) => {
+  signa.state('pageState', ({ signal }) => {
     const filters = signal(<?= json_encode($filters) ?>)
 
     return { filters }
@@ -306,12 +327,12 @@ Or define state directly on the page before the components mount:
 
 ## Event bus
 
-`bus.on()` returns an unsubscribe function.
+`signa.bus.on()` returns an unsubscribe function.
 
-Use it inside `effect()` for automatic cleanup.
+Use it inside `effect()` for automatic cleanup:
 
 ```js
-$$('my-widget', ({ html, bus, effect, signal }) => {
+signa.component('my-widget', ({ html, bus, effect, signal }) => {
   const message = signal('')
 
   effect(() => {
@@ -329,7 +350,7 @@ $$('my-widget', ({ html, bus, effect, signal }) => {
 Emit from anywhere:
 
 ```js
-$$('send-btn', ({ html, bus }) => {
+signa.component('send-btn', ({ html, bus }) => {
   return () => html`
     <button onclick=${() => bus.emit('chat:message', { text: 'Hello' })}>
       Send
@@ -338,11 +359,15 @@ $$('send-btn', ({ html, bus }) => {
 })
 ```
 
+`bus` is also available on the context of every component, and as `signa.bus` outside of them.
+
+The bus remembers the last payload of each event: a handler subscribed after `emit()` is called immediately with that payload and receives a no-op unsubscribe function.
+
 ---
 
 # Router
 
-`$$.router(routes)` creates a reactive router.
+`signa.router(routes, options)` creates a reactive router.
 
 The router supports:
 
@@ -356,13 +381,13 @@ The router supports:
 - native `history.replaceState()`
 - native `hashchange`
 
-The router does **not** depend on `$$.location`.
+The router does **not** depend on `signa.location`.
 
 ### Define a router
 
 ```js
-$$('router', ({ html }) => {
-  return $$.router(
+signa.state('router', ({ html }) => {
+  return signa.router(
     [
       {
         name: 'home',
@@ -402,7 +427,7 @@ Hash mode is the default.
 ### Use the router
 
 ```js
-$$('app-root', ({ html }, { router }) => {
+signa.component('app-root', ({ html }, { router }) => {
   return () => html`
     <nav>
       <a href=${router.route('home')}>Home</a>
@@ -439,13 +464,13 @@ For history mode:
 Navigate to a named route:
 
 ```js
-$$('router').go('user', { id: 42 })
+signa.state('router').go('user', { id: 42 })
 ```
 
 Or navigate directly to a path:
 
 ```js
-$$('router').go('/users/42')
+signa.state('router').go('/users/42')
 ```
 
 ### Reactive current route
@@ -453,7 +478,7 @@ $$('router').go('/users/42')
 The current route is available through `router.current`:
 
 ```js
-const router = $$('router')
+const router = signa.state('router')
 
 console.log(router.current.value)
 ```
@@ -510,26 +535,26 @@ In hash mode, changing the hash is detected as well:
 window.location.hash = '/users/42'
 ```
 
-This means the router can work together with other code that changes the URL without requiring `$$.location`.
+This means the router can work together with other code that changes the URL without requiring `signa.location`.
 
 ---
 
 # Location
 
-`$$.location` is a reactive wrapper around the browser's native URL.
+`signa.location` is a reactive wrapper around the browser's native URL.
 
 It is useful when you need to work with the current URL, pathname and query parameters independently of routing.
 
 The location API does **not** depend on the router.
 
-You can use `$$.location` with or without `$$.router`.
+You can use `signa.location` with or without `signa.router`. Inside a component the same object is available as `location` on the context.
 
 ## Current URL
 
 Get the complete current URL:
 
 ```js
-$$.location.url()
+signa.location.url()
 ```
 
 Example:
@@ -541,7 +566,7 @@ Example:
 Get the current pathname:
 
 ```js
-$$.location.path()
+signa.location.path()
 ```
 
 Example:
@@ -553,7 +578,7 @@ Example:
 Get the current query parameters:
 
 ```js
-$$.location.query.value
+signa.location.query.value
 ```
 
 Example:
@@ -570,13 +595,13 @@ Example:
 Get a single parameter:
 
 ```js
-$$.location.get('page')
+signa.location.get('page')
 ```
 
 Get all parameters:
 
 ```js
-$$.location.getAll()
+signa.location.getAll()
 ```
 
 Example:
@@ -588,18 +613,20 @@ Example:
 }
 ```
 
+Arrays are supported with the `[]` suffix: `?tag[]=a&tag[]=b` is read as `{ tag: ['a', 'b'] }`.
+
 ## Set query parameters
 
 Set one parameter:
 
 ```js
-$$.location.set('page', 2)
+signa.location.set('page', 2)
 ```
 
 Or several parameters:
 
 ```js
-$$.location.set({
+signa.location.set({
   page: 2,
   sort: 'price'
 })
@@ -614,7 +641,7 @@ The resulting URL:
 `null` removes a parameter:
 
 ```js
-$$.location.set({
+signa.location.set({
   page: null,
   sort: 'price'
 })
@@ -631,7 +658,7 @@ The current path is preserved.
 ## Replace the current path
 
 ```js
-$$.location.path('/catalog')
+signa.location.path('/catalog')
 ```
 
 The existing query parameters are preserved.
@@ -645,7 +672,7 @@ For example, if the current URL is:
 then:
 
 ```js
-$$.location.path('/catalog')
+signa.location.path('/catalog')
 ```
 
 produces:
@@ -657,17 +684,17 @@ produces:
 ## Replace the complete URL
 
 ```js
-$$.location.url('/catalog?page=2&sort=price')
+signa.location.url('/catalog?page=2&sort=price')
 ```
 
 This changes the browser URL without reloading the page.
 
 ## Reactive location
 
-`$$.location.current` is a Signal.
+`signa.location.current` is a Signal.
 
 ```js
-$$('catalog-page', ({ html }, { location }) => {
+signa.component('catalog-page', ({ html, location }) => {
   return () => html`
     <div>
       Path: ${location.current.value.path}
@@ -680,13 +707,13 @@ $$('catalog-page', ({ html }, { location }) => {
 The location state contains:
 
 ```js
-{ url, path, query }
+{ url, path, hash, query }
 ```
 
 The query is also available separately:
 
 ```js
-$$.location.query
+signa.location.query
 ```
 
 ## Browser navigation
@@ -694,7 +721,7 @@ $$.location.query
 For normal browser navigation with a page reload:
 
 ```js
-$$.location.go('/login')
+signa.location.go('/login')
 ```
 
 This is equivalent to navigating the browser to the specified URL.
@@ -702,11 +729,11 @@ This is equivalent to navigating the browser to the specified URL.
 Browser history:
 
 ```js
-$$.location.back()
+signa.location.back()
 ```
 
 ```js
-$$.location.forward()
+signa.location.forward()
 ```
 
 ## Replace history entry
@@ -714,12 +741,14 @@ $$.location.forward()
 Use `replace()` when the current browser history entry should be replaced instead of creating a new one:
 
 ```js
-$$.location.replace('/catalog?page=1')
+signa.location.replace('/catalog?page=1')
 ```
+
+`push()` does the opposite — it changes the URL and adds a history entry.
 
 ## Location and Router together
 
-`$$.location` and `$$.router` solve different problems.
+`signa.location` and `signa.router` solve different problems.
 
 Use **Router** for application routes:
 
@@ -730,7 +759,7 @@ router.go('user', { id: 42 })
 Use **Location** for URL state such as filters, sorting and pagination:
 
 ```js
-$$.location.set({
+signa.location.set({
   page: 2,
   sort: 'price'
 })
@@ -739,8 +768,8 @@ $$.location.set({
 They can be used together:
 
 ```js
-$$('catalogState', ({ signal }) => {
-  const page = signal(Number($$.location.get('page') || 1))
+signa.state('catalogState', ({ signal }) => {
+  const page = signal(Number(signa.location.get('page') || 1))
 
   return { page }
 })
@@ -754,7 +783,7 @@ The router and location are independent, but both react to native browser URL ch
 
 ```text
 src/
-  index.js       entry — defines $$(), mounts on window
+  index.js       entry — builds the frozen signa API, mounts it on window
   component.js   custom element factory
   state.js       state registry and resolver
   scope.js       lifecycle scopes and effects
