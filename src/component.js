@@ -306,7 +306,7 @@ export function defComponent(tagName, setup) {
                 attributes: true,
             });
 
-            requestAnimationFrame(() => {
+            const mount = () => {
                 // сравниваем с локальным scope: если элемент успели
                 // отключить и подключить заново, этот колбэк устарел
                 if (
@@ -345,7 +345,13 @@ export function defComponent(tagName, setup) {
 
                     this.#teardown();
                 }
-            });
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', mount, { once: true });
+            } else {
+                requestAnimationFrame(mount);
+            }
         }
 
         disconnectedCallback() {
