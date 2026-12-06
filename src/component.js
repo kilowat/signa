@@ -128,6 +128,37 @@ function detectType(raw, attrVal, defaultValue) {
 }
 
 
+// Парсер вставляет элемент на открывающем теге, а children появляются
+// позже. Признак того, что парсер прошёл закрывающий тег элемента, —
+// существование следующего узла у него самого или любого предка.
+function isParsed(el) {
+    for (let node = el; node; node = node.parentNode) {
+        if (node.nextSibling) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+function mountWhenParsed(el, mount) {
+    const tick = () => {
+        if (!el.isConnected) {
+            return;
+        }
+
+        if (document.readyState !== 'loading' || isParsed(el)) {
+            requestAnimationFrame(mount);
+        } else {
+            requestAnimationFrame(tick);
+        }
+    };
+
+    tick();
+}
+
+
 export function defComponent(tagName, setup) {
     if (customElements.get(tagName)) {
         throw new Error(
@@ -306,7 +337,7 @@ export function defComponent(tagName, setup) {
                 attributes: true,
             });
 
-            requestAnimationFrame(() => {
+            const mount = () => {
                 // сравниваем с локальным scope: если элемент успели
                 // отключить и подключить заново, этот колбэк устарел
                 if (
@@ -345,7 +376,9 @@ export function defComponent(tagName, setup) {
 
                     this.#teardown();
                 }
-            });
+            };
+
+            mountWhenParsed(this, mount);
         }
 
         disconnectedCallback() {
